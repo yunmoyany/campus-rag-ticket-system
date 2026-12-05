@@ -1,0 +1,151 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: campus-mysql
+    restart: unless-stopped
+    ports:
+      # 供本地后端直连（走公网 IP:3306），来源由 CAMPUS_GUARD 白名单 + ufw 共同限制
+      - "0.0.0.0:3306:3306"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=caching_sha2_password
+      - --max_connections=100
+      - --innodb-buffer-pool-size=256M
+      - --performance-schema=OFF
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: campus_qa
+      MYSQL_USER: campus
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    networks:
+      - campus
+    mem_limit: 640m
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: campus-redis
+    restart: unless-stopped
+    ports:
+      # 供本地后端直连（走公网 IP:6379），来源由 CAMPUS_GUARD 白名单 + ufw 共同限制
+      - "0.0.0.0:6379:6379"
+    command:
+      - redis-server
+      - --bind
+      - 0.0.0.0
+      - --protected-mode
+      - "no"
+      - --requirepass
+      - ${REDIS_PASSWORD:?缺少 REDIS_PASSWORD，请在 /opt/campus-qa/.env 里设置}
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - volatile-lru
+      - --tcp-keepalive
+      - "300"
+    volumes:
+      # 沿用此前手工容器的数据目录，旧 AOF/RDB 可直接被接管
+      - /opt/redis/data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping | grep -q PONG"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      TZ: Asia/Shanghai
+    networks:
+      - campus
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
+
+  app:
+    image: eclipse-temurin:17-jre
+    container_name: campus-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      # Redis 只是可选缓存层：容器起来即可，不要求 healthy。
+      # 与 README 的“Redis 不健康不会阻止后端启动，业务自动降级”保持一致。
+      redis:
+        condition: service_started
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/app/config/
+      TZ: Asia/Shanghai
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx512m -XX:MaxMetaspaceSize=192m -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      LLM_API_KEY: ${LLM_API_KEY}
+      EMBED_API_KEY: ${EMBED_API_KEY}
+      CHAT_MODEL: ${CHAT_MODEL}
+      CHAT_BASE_URL: ${CHAT_BASE_URL}
+      EMBED_MODEL: ${EMBED_MODEL}
+      EMBED_BASE_URL: ${EMBED_BASE_URL}
+      EMBED_DIM: ${EMBED_DIM}
+      CHAT_THINKING_TYPE: ${CHAT_THINKING_TYPE}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      STUDENT_PASSWORD: ${STUDENT_PASSWORD}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      APP_REDIS_ENABLED: ${APP_REDIS_ENABLED:-true}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes:
+      - ./app/app.jar:/app/app.jar:ro
+      - ./app/config:/app/config:ro
+      - ./data:/app/data
+    command: ["java", "-jar", "/app/app.jar"]
+    networks:
+      - campus
+    mem_limit: 900m
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
+
+  web:
+    image: nginx:1.27-alpine
+    container_name: campus-web
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    networks:
+      - campus
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
+
+volumes:
+  mysql-data:
+
+networks:
+  campus:
+    driver: bridge

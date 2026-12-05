@@ -1,0 +1,5 @@
+# 前端镜像构建时排除本地依赖与缓存（node_modules 极大，务必排除）
+node_modules/
+dist/
+.npm-cache/
+*.log

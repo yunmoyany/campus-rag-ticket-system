@@ -1,0 +1,74 @@
+server:
+  port: ${PORT:8080}
+spring:
+  config:
+    import: optional:file:./config/local-secrets.properties
+  profiles:
+    default: demo
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 800ms
+      connect-timeout: 800ms
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+app:
+  demo: false
+  upload-dir: ${UPLOAD_DIR:./data/uploads}
+  # 表格原样版 PDF 原件目录（<站点>/<资料文件名>.pdf），资料管理"PDF 原样"查看使用
+  pdf-origin-dir: ${PDF_ORIGIN_DIR:./data/pdf-origin}
+  cookie-secure: ${COOKIE_SECURE:false}
+  # 游客只读问答（/api/public/chat/**）：默认开启；关闭后游客接口返回403，只能登录使用。
+  # 游客回答不落库、不产生会话；window-limit 为同一IP在10分钟窗口内的问答次数上限。
+  guest:
+    chat-enabled: ${APP_GUEST_CHAT:true}
+    window-limit: ${APP_GUEST_CHAT_LIMIT:20}
+    coverage-limit: ${APP_GUEST_COVERAGE_LIMIT:60}
+  # Redis 缓存与会话辅助：默认关闭，关闭时行为与未引入 Redis 前一致
+  redis:
+    enabled: ${APP_REDIS_ENABLED:false}
+  llm:
+    chat-base-url: ${CHAT_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+    chat-model: ${CHAT_MODEL:qwen-plus}
+    chat-api-key: ${LLM_API_KEY:}
+    embed-base-url: ${EMBED_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+    embed-model: ${EMBED_MODEL:text-embedding-v4}
+    embed-api-key: ${EMBED_API_KEY:${LLM_API_KEY:}}
+    embed-dim: ${EMBED_DIM:1024}
+    send-embedding-dimensions: ${EMBED_SEND_DIMENSIONS:true}
+    embed-batch-size: 10
+    temperature: 0.2
+    thinking-type: ${CHAT_THINKING_TYPE:}
+    max-tokens: 1024
+    timeout-ms: 45000
+    proxy-host: ${MODEL_PROXY_HOST:}
+    proxy-port: ${MODEL_PROXY_PORT:0}
+  rag:
+    split-strategy: OVERLAP
+    chunk-size: 400
+    chunk-overlap: 80
+    top-k: 3
+    score-threshold: 0.45
+    # 检索引擎：legacy（默认，原有手写管线）/ langchain4j（LangChain4j 的 EmbeddingModel + EmbeddingStore）
+    # 两种引擎共用同一批向量与同一个模型签名，切换不重建索引。
+    engine: ${APP_RAG_ENGINE:legacy}
+jwt:
+  secret: ${JWT_SECRET:}
+logging:
+  level:
+    com.campus.qa: info
+

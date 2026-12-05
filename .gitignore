@@ -1,0 +1,89 @@
+# ================= 仓库只存源码与部署配置 =================
+# 毕设论文、开题材料、参考文献、抓取缓存、截图等本机材料一律不入库。
+
+# ---------- 构建产物：可重新构建 ----------
+backend/target/
+frontend/dist/
+frontend/.tmpbuild/
+frontend/node_modules/
+frontend/.npm-cache/
+frontend/.runtime/
+.tools/
+
+# ---------- 本地运行数据 / H2 演示库 ----------
+backend/data/
+*.mv.db
+/data/
+
+# 已解压的校园知识库全量导出（约 198MB，由 scripts/crawl-whwl.py 生成）
+/武汉文理学院知识库/
+
+# ---------- 临时文件与历史快照 ----------
+.runtime/
+tmp/
+.test-output/
+logs/
+*.log
+__pycache__/
+*.pyc
+
+# ---------- 毕设材料（本机留存，不入库） ----------
+/参考文献/
+/开题报告要求及格式.pdf
+/00-*.md
+/01-*.md
+/02-*.md
+/03-*.md
+/04-*.md
+/*.docx
+/scripts/gen_thesis_*.py
+/scripts/gen_kaiti_*.py
+/scripts/build_thesis_md.py
+/scripts/check_thesis_docx.py
+/scripts/finalize_thesis_review.py
+/scripts/render_thesis_review_pdf.py
+/scripts/recompute_thesis_observation.py
+/scripts/create-local-eval-materials.py
+/scripts/sync_thesis_sources.py
+/scripts/revise_thesis_*.py
+/scripts/supplement_thesis_*.py
+/*.pptx
+/campus_plan.html
+
+# ---------- docs 只保留技术文档 ----------
+/docs/*
+!/docs/AI接入服务规则.md
+!/docs/DeepSeek接入说明.md
+!/docs/PDF原件查看.md
+!/docs/云端模型接入.md
+!/docs/前后端接口对接.md
+!/docs/功能验收报告.md
+!/docs/数据库设计.md
+!/docs/数据分级设计.md
+!/docs/服务器Docker部署.md
+!/docs/服务器部署说明.md
+!/docs/核心接口.md
+!/docs/精简版实现说明.md
+!/docs/系统功能说明.md
+!/docs/系统架构.md
+!/docs/域名上线与HTTPS.md
+!/docs/账号注册与找回.md
+
+# ---------- 凭据：绝不入库（API key、DB 密码、私钥） ----------
+.env
+deploy/.env
+backend/config/local-secrets.properties*
+tools/remote/.env
+tools/remote/.env.prod
+tools/remote/certs/
+tools/hwsrv.ps1
+*.pem
+*.key
+*.p12
+
+# ---------- 打包文件 ----------
+*.tar.gz
+*.zip
+
+# ---------- 本机工具数据（会话记忆、缓存） ----------
+.workbuddy/

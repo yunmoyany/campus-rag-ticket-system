@@ -1,0 +1,62 @@
+server:
+  port: 8080
+  address: 0.0.0.0
+
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://mysql:3306/campus_qa?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: campus
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 8
+      minimum-idle: 2
+      connection-timeout: 20000
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+      continue-on-error: false
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
+app:
+  demo: false
+  embedding:
+    local: false
+  upload-dir: /app/data/uploads
+  pdf-origin-dir: /app/data/pdf-origin
+  cookie-secure: true
+  llm:
+    chat-base-url: ${CHAT_BASE_URL}
+    chat-model: ${CHAT_MODEL}
+    chat-api-key: ${LLM_API_KEY}
+    embed-base-url: ${EMBED_BASE_URL}
+    embed-model: ${EMBED_MODEL}
+    embed-api-key: ${EMBED_API_KEY:${LLM_API_KEY}}
+    embed-dim: ${EMBED_DIM}
+    send-embedding-dimensions: true
+    embed-batch-size: 10
+    temperature: 0.2
+    thinking-type: ${CHAT_THINKING_TYPE:}
+    max-tokens: 1024
+    timeout-ms: 45000
+  rag:
+    split-strategy: OVERLAP
+    chunk-size: 400
+    chunk-overlap: 80
+    top-k: 3
+    score-threshold: 0.12
+
+jwt:
+  secret: ${JWT_SECRET}
+
+logging:
+  level:
+    com.campus.qa: info
+    root: warn

@@ -1,0 +1,123 @@
+# 校园问答与工单系统 · 服务器部署编排
+# 在仓库根目录执行：
+#   docker compose -f deploy/docker-compose.yml up -d --build
+# 环境变量统一放 deploy/.env（由 deploy/init-env.sh 生成，勿提交到 Git）
+name: campus-qa
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: campus-qa-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+08:00
+      - --max_connections=200
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?缺少 MYSQL_ROOT_PASSWORD，请先生成 deploy/.env}
+      MYSQL_DATABASE: ${DB_NAME:-campus_qa}
+      MYSQL_USER: ${DB_USER:-campus}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?缺少 DB_PASSWORD，请先生成 deploy/.env}
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    networks: [campus]
+
+  redis:
+    image: redis:7-alpine
+    container_name: campus-qa-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - allkeys-lru
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [campus]
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: ../deploy/backend.Dockerfile
+      args:
+        MAVEN_MIRROR: ${MAVEN_MIRROR:-https://maven.aliyun.com/repository/public}
+    image: campus-qa-backend:latest
+    container_name: campus-qa-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: mysql
+      TZ: Asia/Shanghai
+      PORT: 8080
+      APP_REDIS_ENABLED: ${APP_REDIS_ENABLED:-true}
+      APP_RAG_ENGINE: ${APP_RAG_ENGINE:-langchain4j}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      DB_URL: jdbc:mysql://mysql:3306/${DB_NAME:-campus_qa}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
+      DB_USER: ${DB_USER:-campus}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?缺少 JWT_SECRET，请先生成 deploy/.env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?缺少 ADMIN_PASSWORD，请先生成 deploy/.env}
+      STUDENT_PASSWORD: ${STUDENT_PASSWORD:?缺少 STUDENT_PASSWORD，请先生成 deploy/.env}
+      UPLOAD_DIR: /app/data/uploads
+      PDF_ORIGIN_DIR: /app/data/pdf-origin
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      EMBED_API_KEY: ${EMBED_API_KEY:-}
+      CHAT_BASE_URL: ${CHAT_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      CHAT_MODEL: ${CHAT_MODEL:-qwen-plus}
+      EMBED_BASE_URL: ${EMBED_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      EMBED_MODEL: ${EMBED_MODEL:-text-embedding-v4}
+      EMBED_DIM: ${EMBED_DIM:-1024}
+    volumes:
+      - backend-data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/api/auth/info || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    networks: [campus]
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: ../deploy/frontend.Dockerfile
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
+    image: campus-qa-frontend:latest
+    container_name: campus-qa-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    networks: [campus]
+
+volumes:
+  mysql-data:
+  redis-data:
+  backend-data:
+
+networks:
+  campus:
+    driver: bridge

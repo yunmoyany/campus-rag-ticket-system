@@ -1,0 +1,5 @@
+# 后端镜像构建时排除本地产物与密钥
+target/
+data/
+config/local-secrets.properties
+*.log
