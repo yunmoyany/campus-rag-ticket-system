@@ -30,6 +30,8 @@ public class PublicChatController {
     private final KnowledgeService knowledge;
     private final PublicAuthLimiter limiter;
     private final Executor executor;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.campus.qa.service.LlmProviderService providerService;
     @Value("${app.guest.chat-enabled:true}") private boolean enabled;
     @Value("${app.guest.window-limit:20}") private int windowLimit;
     @Value("${app.guest.coverage-limit:60}") private int coverageLimit;
@@ -37,7 +39,20 @@ public class PublicChatController {
                                 @Qualifier("chatExecutor") Executor executor) {
         this.answers = answers; this.knowledge = knowledge; this.limiter = limiter; this.executor = executor;
     }
-    public record Question(@NotBlank(message="请输入问题") @Size(max=2000,message="问题不能超过2000字") String question) {}
+    public record Question(
+        @NotBlank(message="请输入问题") @Size(max=2000,message="问题不能超过2000字") String question,
+        Long providerId,
+        @Size(max=150,message="模型名称过长") String model
+    ) {
+        public Question(String question) { this(question, null, null); }
+    }
+
+    @GetMapping("/models")
+    public Result<?> models(HttpServletRequest request) {
+        requireGuestChat();
+        limiter.check("guest-coverage", client(request), coverageLimit);
+        return Result.ok(providerService == null ? Map.of("configured", false, "providers", List.of()) : providerService.availableModels());
+    }
 
     @GetMapping("/knowledge-status")
     public Result<?> knowledgeStatus(HttpServletRequest request) {
@@ -52,7 +67,7 @@ public class PublicChatController {
     public Result<?> ask(@Valid @RequestBody Question body, HttpServletRequest request) {
         requireGuestChat();
         limiter.check("guest-chat", client(request), windowLimit);
-        return Result.ok(guestPayload(answers.askAnonymous(body.question(), null)));
+        return Result.ok(guestPayload(answers.askAnonymous(body.question(), body.providerId(), body.model(), null)));
     }
 
     @PostMapping(value="/stream", produces=MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -66,7 +81,7 @@ public class PublicChatController {
         emitter.onError(e -> closed.set(true));
         try { executor.execute(() -> {
             try {
-                answers.askAnonymous(body.question(), new AnswerService.StreamCallback() {
+                answers.askAnonymous(body.question(), body.providerId(), body.model(), new AnswerService.StreamCallback() {
                     public void onReferences(List<Retriever.ScoredChunk> refs) { send("references", AnswerPayload.references(refs)); }
                     public void onToken(String delta) { send("token", Map.of("delta",delta)); }
                     public void onDone(AnswerService.AnswerResult result) { send("done", guestPayload(result)); }

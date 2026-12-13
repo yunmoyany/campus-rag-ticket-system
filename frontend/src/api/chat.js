@@ -21,11 +21,14 @@ export async function streamGuestQuestion(question, options = {}) {
   return stream(`${API_BASE_URL}/public/chat/stream`, question, options, true)
 }
 
-async function stream(url, question, { signal, onReferences, onToken } = {}, guest) {
+async function stream(url, question, { signal, onReferences, onToken, providerId, model } = {}, guest) {
+  const payload = { question }
+  if (providerId != null) payload.providerId = providerId
+  if (model) payload.model = model
   const response = await fetch(url, {
     method: 'POST', credentials: 'same-origin', signal,
     headers: { ...REQUEST_HEADERS, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({ question })
+    body: JSON.stringify(payload)
   })
   if (!response.ok) {
     // 游客通道不会因为会话过期返回401；真收到401说明是把游客请求发到了登录接口。

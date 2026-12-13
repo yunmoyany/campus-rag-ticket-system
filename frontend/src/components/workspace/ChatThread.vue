@@ -20,6 +20,7 @@
             <div class="wx-who">
               <img class="wx-avatar" src="/zhixiaoyuan-brand.png" alt="" />
               知校园助手
+              <span v-if="m.role === 'ai' && m.usedModel" class="wx-chip-model" :title="m.usedProviderName || m.usedModel">{{ m.usedModel }}</span>
               <span v-if="m.role === 'ai' && sourceCount(m)" class="wx-chip">来源 {{ sourceCount(m) }}</span>
             </div>
             <span v-if="isStreaming(m)">{{ m.shown }}<i class="wx-caret"></i></span>
@@ -110,7 +111,7 @@ const suggestions = [
   '从东门怎么去图书馆？',
   '图书馆阅览区周末开放到几点？',
   '宿舍电费怎么充值？',
-  '缓考申请需要准备哪些材料？'
+  '课程重修怎么报名？'
 ]
 
 function mapIntentOf(m) {
@@ -251,5 +252,15 @@ watch(tick, () => {
   height: 7px;
   border-radius: 50%;
   background: #c86d3b;
+}
+
+.wx-chip-model {
+  font-size: 10.5px;
+  color: #5C554B;
+  background: #F4F1EA;
+  border: 1px solid #E8E3D8;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 </style>

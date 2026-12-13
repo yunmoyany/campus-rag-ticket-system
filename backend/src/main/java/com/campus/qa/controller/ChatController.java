@@ -24,7 +24,13 @@ public class ChatController {
     public ChatController(AnswerService answers, @Qualifier("chatExecutor") Executor executor) {
         this.answers = answers; this.executor = executor;
     }
-    public record Question(@NotBlank(message="请输入问题") @Size(max=2000,message="问题不能超过2000字") String question) {}
+    public record Question(
+        @NotBlank(message="请输入问题") @Size(max=2000,message="问题不能超过2000字") String question,
+        Long providerId,
+        @Size(max=150,message="模型名称过长") String model
+    ) {
+        public Question(String question) { this(question, null, null); }
+    }
     @GetMapping("/knowledge-status") public Result<?> knowledgeStatus() { return Result.ok(knowledge.coverage()); }
     @PostMapping(value="/stream", produces=MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@Valid @RequestBody Question body, HttpServletRequest request) {
@@ -36,7 +42,7 @@ public class ChatController {
         emitter.onError(e -> closed.set(true));
         try { executor.execute(() -> {
             try {
-                answers.ask(userId, body.question(), new AnswerService.StreamCallback() {
+                answers.ask(userId, body.question(), body.providerId(), body.model(), new AnswerService.StreamCallback() {
                     public void onReferences(List<Retriever.ScoredChunk> refs) { send("references", AnswerPayload.references(refs)); }
                     public void onToken(String delta) { send("token", Map.of("delta",delta)); }
                     public void onDone(AnswerService.AnswerResult result) { send("done", AnswerPayload.of(result)); }
@@ -60,7 +66,7 @@ public class ChatController {
         return emitter;
     }
     @PostMapping("/ask") public Result<?> ask(@Valid @RequestBody Question body, HttpServletRequest request) {
-        return Result.ok(AnswerPayload.of(answers.ask(CurrentUser.get(request).getId(),body.question(),null)));
+        return Result.ok(AnswerPayload.of(answers.ask(CurrentUser.get(request).getId(), body.question(), body.providerId(), body.model(), null)));
     }
 }
 

@@ -83,10 +83,9 @@ body{background:#f6f5f0}
 
 /* Shared brand artwork across the application and assistant. */
 .brand-mark,.assistant-logo,.login-welcome-icon{overflow:hidden;padding:0}
-.brand-image{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
-.brand-mark{box-shadow:0 5px 13px #12494326}
-.login-story .brand-mark{background:#17615e;box-shadow:0 5px 13px #062b2a40}
-.assistant-logo,.login-welcome-icon{border:0;background:#17615e}
+.brand-image{display:block;width:100%;height:100%;object-fit:contain;border-radius:0}
+.brand-mark:has(.brand-image),.login-story .brand-mark:has(.brand-image),.assistant-logo:has(.brand-image),.login-welcome-icon:has(.brand-image){background:transparent;border:0;border-radius:0;overflow:visible;box-shadow:none}
+.brand-mark:has(.brand-image) .brand-image,.login-welcome-icon:has(.brand-image) .brand-image{filter:drop-shadow(0 5px 12px rgba(6,43,42,.26))}
 .message-avatar:has(.brand-image){overflow:hidden}
 
 /* Keep the sign-in screen within a typical desktop viewport. Longer account

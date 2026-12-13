@@ -112,6 +112,7 @@
       <CategoriesPanel v-else-if="admin.view === 'categories'" />
       <EvalPanel v-else-if="admin.view === 'retrieval'" />
       <AccountsPanel v-else-if="admin.view === 'accounts'" />
+      <ProvidersPanel v-else-if="admin.view === 'providers'" />
     </main>
 
     <Teleport to="body">
@@ -132,6 +133,7 @@ import DocsPanel from '../components/admin/DocsPanel.vue'
 import CategoriesPanel from '../components/admin/CategoriesPanel.vue'
 import EvalPanel from '../components/admin/EvalPanel.vue'
 import AccountsPanel from '../components/admin/AccountsPanel.vue'
+import ProvidersPanel from '../components/admin/ProvidersPanel.vue'
 import { admin, waitingTotal, loadStats, loadBoard, loadDocSites } from '../composables/useAdmin'
 import '../styles/workspace.css'
 import '../styles/admin.css'
@@ -162,22 +164,27 @@ const primaryMenus = [
   { key: 'board', label: '工单工作台', icon: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M5 6.5h6M5 9.5h4"/>' }
 ]
 const secondaryMenus = [
+  { key: 'providers', label: '模型供应商', icon: '<path d="M6 2.5v3M10 2.5v3M4 5.5h8v2.2a4 4 0 0 1-8 0zM8 11.7V14"/>' },
   { key: 'retrieval', label: '检索评估', icon: '<circle cx="7" cy="7" r="4"/><path d="M10 10l3 3"/>' },
   { key: 'accounts', label: '账号管理', icon: '<circle cx="8" cy="6" r="2.4"/><path d="M3.5 13c0-2.2 2-3.6 4.5-3.6s4.5 1.4 4.5 3.6"/>' },
   { key: 'categories', label: '分类管理', icon: '<path d="M2.5 4.5h4l1.2 1.6h5.8v6.4h-11z"/>' }
 ]
 
-const TITLES = { stats: '数据统计', board: '工单工作台', docs: '资料管理', categories: '分类管理', retrieval: '检索评估', accounts: '账号管理' }
+const TITLES = { stats: '数据统计', board: '工单工作台', docs: '资料管理', categories: '分类管理', retrieval: '检索评估', accounts: '账号管理', providers: '模型供应商' }
 const title = computed(() => TITLES[admin.view] || '工作台')
 
 onMounted(() => {
   loadStats(7)
   loadBoard()
   loadDocSites()
-  const v = new URLSearchParams(location.search).get('view')
+  const params = new URLSearchParams(location.search)
+  const v = params.get('view')
   if (v && TITLES[v]) {
     admin.view = v
     if (v === 'docs') docsExpanded.value = true
+    if (v === 'providers' && params.get('action') === 'add') {
+      admin.providerOpenAdd = true
+    }
   }
 })
 

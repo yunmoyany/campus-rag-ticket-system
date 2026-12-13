@@ -53,6 +53,9 @@ public class SchemaMigration implements InitializingBean {
 
             // 资料查阅次数列：支撑常用资料热度排序，兼容旧库原地升级
             ensureColumn(c, "kb_document", "view_count", "ALTER TABLE kb_document ADD COLUMN view_count INT NOT NULL DEFAULT 0");
+
+            // 多模型供应商配置表：兼容旧库原地升级（严禁自动插入空白占位厂商记录）
+            createLlmProviderTable(c);
         }
     }
 
@@ -136,6 +139,29 @@ public class SchemaMigration implements InitializingBean {
             statement.executeUpdate("""
                 UPDATE kb_document SET category_id = (SELECT c.id FROM kb_category c WHERE c.code = 'OTHER')
                 WHERE category_id IS NULL""");
+        }
+    }
+
+    /** 多模型供应商配置表：空库由 schema.sql 建，旧库在这里原地补建。 */
+    private void createLlmProviderTable(Connection c) throws SQLException {
+        try (Statement statement = c.createStatement()) {
+            statement.executeUpdate("""
+                CREATE TABLE IF NOT EXISTS llm_provider (
+                    id BIGINT NOT NULL AUTO_INCREMENT,
+                    name VARCHAR(100) NOT NULL,
+                    provider_type VARCHAR(50) NOT NULL,
+                    base_url VARCHAR(500) NOT NULL,
+                    completions_path VARCHAR(200) NOT NULL DEFAULT '/v1/chat/completions',
+                    api_key_encrypted TEXT,
+                    api_key_mask VARCHAR(100),
+                    models_json TEXT,
+                    default_model VARCHAR(150),
+                    is_default TINYINT NOT NULL DEFAULT 0,
+                    enabled TINYINT NOT NULL DEFAULT 1,
+                    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (id)
+                )""");
         }
     }
 

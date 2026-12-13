@@ -16,6 +16,8 @@ public class ModelDiagnosticService {
     private final LlmClient chat;
     private final KnowledgeService knowledge;
     private final DataSource source;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LlmProviderService providerService;
     @Value("${app.demo:false}") private boolean demo;
     @Value("${app.embedding.local:${app.demo:false}}") private boolean localEmbedding;
     public Map<String,Object> status() {
@@ -25,10 +27,35 @@ public class ModelDiagnosticService {
         String database;
         try (var connection = source.getConnection()) { database = connection.getMetaData().getDatabaseProductName(); }
         catch (Exception e) { database = "不可用"; }
+        var activeProvider = providerService == null ? Optional.<LlmProviderService.ResolvedTarget>empty() : providerService.resolveTarget(null, null);
+        String chatModel;
+        String chatHost;
+        if (activeProvider.isPresent()) {
+            chatModel = activeProvider.get().model();
+            chatHost = safeHost(activeProvider.get().completionsUrl());
+        } else if (demo) {
+            chatModel = "资料原文摘录";
+            chatHost = "本机";
+        } else if (config.getChatModel() != null && !config.getChatModel().isBlank() && config.getChatBaseUrl() != null && !config.getChatBaseUrl().isBlank()) {
+            chatModel = config.getChatModel();
+            chatHost = safeHost(config.getChatBaseUrl());
+        } else {
+            chatModel = "未配置";
+            chatHost = "未配置";
+        }
         return Map.of("demo",demo,"localEmbedding",localEmbedding,"database",database,"readyDocuments",ready,"staleDocuments",stale,
-            "chat", Map.of("model",demo ? "资料原文摘录" : config.getChatModel(),"host",demo ? "本机" : URI.create(config.getChatBaseUrl().trim()).getHost()),
+            "chat", Map.of("model",chatModel,"host",chatHost),
             "embedding",Map.of("model",localEmbedding ? "本地词汇哈希" : config.getEmbedModel(),"dimension",config.getEmbedDim(),
-                "host",localEmbedding ? "本机" : URI.create(config.getEmbedBaseUrl().trim()).getHost()));
+                "host",localEmbedding ? "本机" : safeHost(config.getEmbedBaseUrl())));
+    }
+    private String safeHost(String url) {
+        if (url == null || url.isBlank()) return "未配置";
+        try {
+            String host = URI.create(url.trim()).getHost();
+            return host == null ? "未配置" : host;
+        } catch (Exception e) {
+            return "未配置";
+        }
     }
     // Explicit admin action only. It never sends uploaded school documents.
     public Map<String,Object> check() {

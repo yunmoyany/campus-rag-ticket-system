@@ -6,6 +6,7 @@ const uid = () => 'a' + Date.now() + (++seq)
 
 export const admin = reactive({
   view: 'stats',
+  providerOpenAdd: false,
   filter: 'all',
   keyword: '',
   docSite: '',

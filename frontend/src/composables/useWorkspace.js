@@ -1,6 +1,7 @@
 import { reactive, computed, ref } from 'vue'
 import request from '../api/request'
 import { streamQuestion, streamGuestQuestion } from '../api/chat'
+import { listAvailableModels } from '../api/provider'
 import { auth } from '../auth'
 import {
   buildLocalWayfindingAnswer,
@@ -85,6 +86,50 @@ export const state = reactive({
   busy: false,
   ticketsLoaded: false
 })
+
+/** 动态读取的可用模型供应商目录（无硬编码模型名；未指定时默认跟随后端配置的默认供应商模型） */
+export const modelCatalog = reactive({
+  loaded: false,
+  configured: false,
+  hasDbProviders: false,
+  demo: false,
+  defaultProviderId: null,
+  defaultProviderName: '',
+  defaultProviderType: '',
+  defaultModel: '',
+  providers: []
+})
+
+export const selectedModel = reactive({
+  providerId: null,
+  model: ''
+})
+
+export async function loadAvailableModels() {
+  try {
+    const data = await listAvailableModels(!auth.user)
+    modelCatalog.configured = !!data?.configured
+    modelCatalog.hasDbProviders = !!data?.hasDbProviders
+    modelCatalog.demo = !!data?.demo
+    modelCatalog.defaultProviderId = data?.defaultProviderId ?? null
+    modelCatalog.defaultProviderName = data?.defaultProviderName || ''
+    modelCatalog.defaultProviderType = data?.defaultProviderType || ''
+    modelCatalog.defaultModel = data?.defaultModel || ''
+    modelCatalog.providers = Array.isArray(data?.providers) ? data.providers : []
+    // 若先前选中的供应商或模型已停用/移除，自动回退为跟随默认模型
+    if (selectedModel.providerId != null) {
+      const hit = modelCatalog.providers.find(p => p.id === selectedModel.providerId)
+      if (!hit || (selectedModel.model && !hit.models.includes(selectedModel.model))) {
+        selectedModel.providerId = null
+        selectedModel.model = ''
+      }
+    }
+  } catch {
+    modelCatalog.providers = []
+  } finally {
+    modelCatalog.loaded = true
+  }
+}
 
 export const docs = DOCS
 
@@ -260,6 +305,8 @@ export async function ask(text) {
   try {
     const send = auth.user ? streamQuestion : streamGuestQuestion
     const res = await send(q, {
+      providerId: selectedModel.providerId,
+      model: selectedModel.model || undefined,
       onToken: delta => { msg.answer += delta; msg.shown = msg.answer },
       onReferences: refs => { msg.refs = Array.isArray(refs) ? refs : [] }
     })
@@ -268,6 +315,8 @@ export async function ask(text) {
     msg.shown = null
     msg.refs = res.references || msg.refs
     msg.demo = !!res.demo
+    msg.usedModel = res.usedModel || ''
+    msg.usedProviderName = res.usedProviderName || ''
     msg.messageId = res.messageId ?? null
     // 若知识库未覆盖纯校内问路问题，则以静态路网指引补充完整回答
     if (routeIntent?.mode === 'route' && (res.fallback || !msg.refs?.length)) {

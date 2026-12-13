@@ -21,9 +21,11 @@ public class ModelConfigurationValidator {
         if (rag.getChunkSize() < 50 || rag.getChunkSize() > 2000 || rag.getChunkOverlap() < 0 || rag.getChunkOverlap() >= rag.getChunkSize())
             throw new IllegalArgumentException("切分长度需为50至2000，且重叠长度需小于切分长度");
         if (demo) return;
-        required(llm.getChatApiKey(),"LLM_API_KEY");
-        required(llm.getChatModel(),"CHAT_MODEL");
-        validateBaseUrl(llm.getChatBaseUrl(),"CHAT_BASE_URL");
+        // 对话模型现已支持在「模型供应商」中动态配置，不强制启动时硬编码环境变量；若显式配置则校验格式与占位符。
+        rejectPlaceholder(llm.getChatApiKey(), "LLM_API_KEY");
+        if (llm.getChatBaseUrl() != null && !llm.getChatBaseUrl().isBlank()) {
+            validateBaseUrl(llm.getChatBaseUrl(), "CHAT_BASE_URL");
+        }
         if (!localEmbedding) {
             required(llm.getEmbedApiKey(),"EMBED_API_KEY"); required(llm.getEmbedModel(),"EMBED_MODEL");
             validateBaseUrl(llm.getEmbedBaseUrl(),"EMBED_BASE_URL");
@@ -31,6 +33,10 @@ public class ModelConfigurationValidator {
         if (llm.getThinkingType() != null && !llm.getThinkingType().isBlank() &&
             !java.util.Set.of("enabled","disabled").contains(llm.getThinkingType()))
             throw new IllegalArgumentException("CHAT_THINKING_TYPE 只能为空、enabled 或 disabled");
+    }
+    private void rejectPlaceholder(String text, String name) {
+        if (text != null && (text.contains("请填写") || text.equals("sk-your-key")))
+            throw new IllegalArgumentException("请在本地配置 " + name + "，不要把密钥写入代码");
     }
     private void required(String text, String name) {
         if (text == null || text.isBlank() || text.contains("请填写") || text.equals("sk-your-key"))

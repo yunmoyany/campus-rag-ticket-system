@@ -7,8 +7,10 @@ import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.campus.qa.config.LlmProperties;
+import com.campus.qa.service.LlmProviderService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedReader;
@@ -35,8 +37,34 @@ public class LlmClient {
 
     private final LlmProperties llm;
 
+    /** 动态多模型供应商服务（字段注入以保持既有 1 参构造与单测兼容） */
+    @Autowired(required = false)
+    private LlmProviderService providerService;
+
     /** 生成结果统计 */
     public record ChatResult(String content, int tokenUsage, long latencyMs) {}
+
+    private record Endpoint(String url, String apiKey, String model) {}
+
+    private Endpoint resolveEndpoint(Long providerId, String modelOverride) {
+        if (providerService != null) {
+            var dynamic = providerService.resolveTarget(providerId, modelOverride);
+            if (dynamic.isPresent()) {
+                var target = dynamic.get();
+                return new Endpoint(target.completionsUrl(), target.apiKey(), target.model());
+            }
+        }
+        String fallbackUrl = llm.chatUrl();
+        String fallbackModel = StrUtil.isNotBlank(modelOverride) ? modelOverride.trim() : llm.getChatModel();
+        if (StrUtil.isBlank(llm.getChatBaseUrl()) || StrUtil.isBlank(fallbackModel)) {
+            throw new ModelServiceException("尚未配置可用的对话模型供应商，请先前往管理端「模型供应商」添加配置");
+        }
+        String fallbackKey = llm.getChatApiKey() == null ? "" : llm.getChatApiKey().trim();
+        if (StrUtil.isBlank(fallbackKey) && !LlmProviderService.isLocalUrl(llm.getChatBaseUrl())) {
+            throw new IllegalStateException("请配置 LLM_API_KEY 或在管理端「模型供应商」添加配置");
+        }
+        return new Endpoint(fallbackUrl, fallbackKey, fallbackModel);
+    }
 
     /**
      * 流式对话
@@ -47,15 +75,25 @@ public class LlmClient {
      * @return 完整回答 + token 消耗 + 耗时
      */
     public ChatResult chatStream(String systemPrompt, String userPrompt, Consumer<String> onToken) {
-        return chatStream(systemPrompt, userPrompt, onToken, llm.getMaxTokens());
+        return chatStream(systemPrompt, userPrompt, onToken, llm.getMaxTokens(), null, null);
     }
 
     public ChatResult chatStream(String systemPrompt, String userPrompt, Consumer<String> onToken, int maxTokens) {
-        if (StrUtil.isBlank(llm.getChatApiKey())) throw new IllegalStateException("请配置 LLM_API_KEY");
+        return chatStream(systemPrompt, userPrompt, onToken, maxTokens, null, null);
+    }
+
+    public ChatResult chatStream(String systemPrompt, String userPrompt, Consumer<String> onToken,
+                                 Long providerId, String modelOverride) {
+        return chatStream(systemPrompt, userPrompt, onToken, llm.getMaxTokens(), providerId, modelOverride);
+    }
+
+    public ChatResult chatStream(String systemPrompt, String userPrompt, Consumer<String> onToken,
+                                 int maxTokens, Long providerId, String modelOverride) {
+        Endpoint endpoint = resolveEndpoint(providerId, modelOverride);
         long start = System.currentTimeMillis();
 
         JSONObject body = new JSONObject()
-                .set("model", llm.getChatModel())
+                .set("model", endpoint.model())
                 .set("stream", true)
                 .set("temperature", llm.getTemperature())
                 .set("max_tokens", maxTokens)
@@ -70,14 +108,17 @@ public class LlmClient {
         StringBuilder full = new StringBuilder();
         int[] tokenUsage = {0};
 
-        try (HttpResponse response = HttpRequest.post(llm.chatUrl())
-                .setProxy(llm.proxyFor(llm.chatUrl()))
-                .header("Authorization", "Bearer " + llm.getChatApiKey())
+        HttpRequest req = HttpRequest.post(endpoint.url())
+                .setProxy(llm.proxyFor(endpoint.url()))
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
                 .body(body.toString())
-                .timeout(llm.getTimeoutMs())
-                .executeAsync()) {
+                .timeout(llm.getTimeoutMs());
+        if (StrUtil.isNotBlank(endpoint.apiKey())) {
+            req.header("Authorization", "Bearer " + endpoint.apiKey());
+        }
+
+        try (HttpResponse response = req.executeAsync()) {
 
             if (!response.isOk()) {
                 throw ModelServiceException.http("对话", response.getStatus());
@@ -132,8 +173,9 @@ public class LlmClient {
      * 非流式对话（用于简单场景，如工单自动分类）
      */
     public String chat(String systemPrompt, String userPrompt) {
+        Endpoint endpoint = resolveEndpoint(null, null);
         JSONObject body = new JSONObject()
-                .set("model", llm.getChatModel())
+                .set("model", endpoint.model())
                 .set("stream", false)
                 .set("temperature", llm.getTemperature())
                 .set("max_tokens", llm.getMaxTokens())
@@ -143,13 +185,16 @@ public class LlmClient {
         if (StrUtil.isNotBlank(llm.getThinkingType()))
             body.set("thinking", new JSONObject().set("type", llm.getThinkingType()));
 
-        try (HttpResponse response = HttpRequest.post(llm.chatUrl())
-                .setProxy(llm.proxyFor(llm.chatUrl()))
-                .header("Authorization", "Bearer " + llm.getChatApiKey())
+        HttpRequest req = HttpRequest.post(endpoint.url())
+                .setProxy(llm.proxyFor(endpoint.url()))
                 .header("Content-Type", "application/json")
                 .body(body.toString())
-                .timeout(llm.getTimeoutMs())
-                .execute()) {
+                .timeout(llm.getTimeoutMs());
+        if (StrUtil.isNotBlank(endpoint.apiKey())) {
+            req.header("Authorization", "Bearer " + endpoint.apiKey());
+        }
+
+        try (HttpResponse response = req.execute()) {
 
             if (!response.isOk()) {
                 throw ModelServiceException.http("对话", response.getStatus());

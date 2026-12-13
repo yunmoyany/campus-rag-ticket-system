@@ -68,6 +68,79 @@
         <h1>{{ title }}</h1>
         <div class="sub">{{ sub }}</div>
         <div v-if="state.view === 'chat'" class="wx-acts">
+          <!-- 动态模型切换器（严禁硬编码模型名，默认自动跟随已配置的默认供应商模型） -->
+          <div v-if="modelCatalog.loaded" class="wx-msel" @click.stop>
+            <button
+              v-if="modelCatalog.providers.length"
+              type="button"
+              class="wx-msel-btn"
+              :class="{ open: modelMenuOpen }"
+              title="切换对话模型（未指定时自动跟随系统默认模型）"
+              @click="modelMenuOpen = !modelMenuOpen"
+            >
+              <ProviderIcon
+                :provider-type="activeModelDisplay.providerType"
+                :domain="activeModelDisplay.domain"
+                :name="activeModelDisplay.providerName"
+                :size="18"
+              />
+              <span class="wx-msel-lbl">{{ activeModelDisplay.label }}</span>
+              <svg class="wx-msel-cv" viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3" /></svg>
+            </button>
+            <button
+              v-else-if="!modelCatalog.configured"
+              type="button"
+              class="wx-msel-btn warn"
+              :title="isAdmin ? '点击前往添加模型供应商' : '暂未配置在线大模型'"
+              @click="onUnconfiguredClick"
+            >
+              <ProviderIcon provider-type="custom" :size="18" />
+              <span class="wx-msel-lbl">{{ isAdmin ? '未配置模型 · 去添加' : '离线摘录模式' }}</span>
+            </button>
+
+            <div v-if="modelMenuOpen && modelCatalog.providers.length" class="wx-msel-pop" @click.stop>
+              <button
+                type="button"
+                class="wx-msel-opt auto"
+                :class="{ on: selectedModel.providerId == null && !selectedModel.model }"
+                @click="pickAutoModel"
+              >
+                <span class="wx-msel-auto-dot">✦</span>
+                <span class="wx-msel-opt-main">
+                  <b>自动跟随默认</b>
+                  <small v-if="modelCatalog.defaultModel">{{ modelCatalog.defaultProviderName }} · {{ modelCatalog.defaultModel }}</small>
+                </span>
+                <span v-if="selectedModel.providerId == null && !selectedModel.model" class="wx-msel-chk">✓</span>
+              </button>
+
+              <div v-for="p in modelCatalog.providers" :key="p.id" class="wx-msel-grp">
+                <div class="wx-msel-gh">
+                  <ProviderIcon :provider-type="p.providerType" :domain="p.domain" :name="p.name" :size="16" />
+                  <span>{{ p.name }}</span>
+                  <em v-if="p.isDefault">默认</em>
+                </div>
+                <button
+                  v-for="m in p.models"
+                  :key="p.id + ':' + m"
+                  type="button"
+                  class="wx-msel-opt"
+                  :class="{ on: selectedModel.providerId === p.id && selectedModel.model === m }"
+                  @click="pickSpecificModel(p.id, m)"
+                >
+                  <span class="wx-msel-mname">
+                    <span v-if="m === p.defaultModel" class="wx-msel-star">★</span>
+                    {{ m }}
+                  </span>
+                  <span v-if="selectedModel.providerId === p.id && selectedModel.model === m" class="wx-msel-chk">✓</span>
+                </button>
+              </div>
+
+              <div v-if="isAdmin" class="wx-msel-foot">
+                <button type="button" @click="goManageProviders(false)">管理模型供应商 →</button>
+              </div>
+            </div>
+          </div>
+
           <div class="wx-ra" :class="{ on: activeSession && activeSession.star }" title="收藏当前对话" @click="star">
             <svg viewBox="0 0 16 16"><path d="M8 2.5l1.7 3.6 3.8.5-2.8 2.7.7 3.9L8 11.3 4.6 13.2l.7-3.9-2.8-2.7 3.8-.5z" /></svg>
           </div>
@@ -84,6 +157,24 @@
       </div>
 
       <div v-if="state.view === 'chat'" class="wx-thread">
+        <div
+          v-if="modelCatalog.loaded && !modelCatalog.configured && !modelGuideDismissed"
+          class="wx-model-guide"
+        >
+          <ProviderIcon provider-type="custom" :size="24" />
+          <div class="wx-model-guide-txt">
+            <template v-if="isAdmin">
+              <b>尚未配置可用的对话大模型</b>：添加任意 OpenAI 兼容供应商（DeepSeek、通义千问、Kimi、OpenAI 或本地 Ollama）即可开启实时流式问答。
+            </template>
+            <template v-else>
+              <b>暂未配置在线大模型供应商</b>：当前为基础资料摘录模式，如需启用多模型智能对话，请联系管理员在「模型供应商」中配置。
+            </template>
+          </div>
+          <button v-if="isAdmin" type="button" class="wx-model-guide-btn" @click="goManageProviders(true)">
+            去添加供应商 →
+          </button>
+          <button type="button" class="wx-model-guide-x" title="暂不提示" @click="modelGuideDismissed = true">×</button>
+        </div>
         <ChatThread :session="activeSession" @ask="ask" @create-ticket="onCreateTicket" />
         <div class="wx-composer">
           <input v-model="draft" placeholder="输入你的校园问题…" @keyup.enter="send" />
@@ -547,11 +638,13 @@ import TicketList from '../components/workspace/TicketList.vue'
 import CampusMapPanel from '../components/workspace/CampusMapPanel.vue'
 import CampusMapSvg from '../components/workspace/CampusMapSvg.vue'
 import PdfViewer from '../components/common/PdfViewer.vue'
+import ProviderIcon from '../components/ProviderIcon.vue'
 import { detectMapIntent, findShortestPath } from '../utils/campusMapRouter'
 import { createTicket } from '../api/ticket'
 import { generateRecoveryCode, changePassword } from '../api/auth'
 import {
   state, publicDocs, docsLoaded, loadPublicDocs, openPublicDoc, docPreview,
+  modelCatalog, selectedModel, loadAvailableModels,
   loadSessions, loadTickets,
   activeSession, waitingCount, unreadCount,
   ask as askAction, newChat, exportSession, toggleStar,
@@ -652,6 +745,8 @@ const parsedDoc = computed(() => {
 })
 const draft = ref('')
 const acctOpen = ref(false)
+const modelMenuOpen = ref(false)
+const modelGuideDismissed = ref(false)
 const sugOpen = ref(false)
 const guideOpen = ref(false)
 // 右侧资料栏默认展开，用户可手动收起
@@ -670,8 +765,8 @@ const pwdBusy = ref(false)
 const suggestions = [
   '图书馆阅览区周末开放到几点？',
   '宿舍电费怎么充值？',
-  '缓考申请需要准备哪些材料？',
-  '校园网密码怎么重置？'
+  '课程重修怎么报名？',
+  '在读证明怎么办理？'
 ]
 
 const publicCount = computed(() => publicDocs.value.filter(d => (d.visibility || 'PUBLIC') === 'PUBLIC').length)
@@ -727,7 +822,51 @@ const docCatFilter = ref('')
 const docPage = ref(1)
 const docPageSize = 10
 
-watch(() => auth.user?.id, () => { loadPublicDocs() })
+watch(() => auth.user?.id, () => { loadPublicDocs(); loadAvailableModels() })
+
+const activeModelDisplay = computed(() => {
+  if (selectedModel.providerId != null && selectedModel.model) {
+    const p = modelCatalog.providers.find(x => x.id === selectedModel.providerId)
+    return {
+      providerType: p?.providerType || 'custom',
+      domain: p?.domain || '',
+      providerName: p?.name || '',
+      label: selectedModel.model
+    }
+  }
+  const defP = modelCatalog.providers.find(x => x.id === modelCatalog.defaultProviderId) || modelCatalog.providers[0]
+  return {
+    providerType: defP?.providerType || modelCatalog.defaultProviderType || 'custom',
+    domain: defP?.domain || '',
+    providerName: defP?.name || modelCatalog.defaultProviderName || '',
+    label: modelCatalog.defaultModel ? `默认 · ${modelCatalog.defaultModel}` : '自动跟随默认'
+  }
+})
+
+function pickAutoModel() {
+  selectedModel.providerId = null
+  selectedModel.model = ''
+  modelMenuOpen.value = false
+}
+
+function pickSpecificModel(providerId, model) {
+  selectedModel.providerId = providerId
+  selectedModel.model = model
+  modelMenuOpen.value = false
+}
+
+function goManageProviders(openAdd = false) {
+  modelMenuOpen.value = false
+  router.push(openAdd ? '/admin?view=providers&action=add' : '/admin?view=providers')
+}
+
+function onUnconfiguredClick() {
+  if (isAdmin.value) {
+    goManageProviders(true)
+  } else {
+    modelGuideDismissed.value = false
+  }
+}
 
 const catalogSites = computed(() => {
   const counts = new Map()
@@ -1029,9 +1168,11 @@ function menuAct(act) {
 const closeAcctMenu = () => {
   acctOpen.value = false
   docSiteMenuOpen.value = false
+  modelMenuOpen.value = false
 }
 const onEscKey = e => {
   if (e.key !== 'Escape') return
+  if (modelMenuOpen.value) { modelMenuOpen.value = false; return }
   if (docPreview.value && docsModalOpen.value) {
     if (openedFromCatalog.value) backToCatalog()
     else closeDocsModal()
@@ -1044,6 +1185,7 @@ const onEscKey = e => {
 
 onMounted(() => {
   loadPublicDocs()
+  loadAvailableModels()
   loadSessions()
   if (auth.user) loadTickets()
   document.addEventListener('click', closeAcctMenu)
@@ -1167,5 +1309,230 @@ onBeforeUnmount(() => {
   border-color: #dfc5a8;
   background: #f6ece4;
   color: #7c3f17;
+}
+
+/* 顶部动态模型切换器与未配置引导条 */
+.wx-msel {
+  position: relative;
+  margin-right: 4px;
+}
+.wx-msel-btn {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--wx-line);
+  background: #FCFBF7;
+  color: #3A3630;
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color .14s, background .14s;
+}
+.wx-msel-btn:hover,
+.wx-msel-btn.open {
+  border-color: #D7C2A8;
+  background: #FAF3EA;
+  color: #8A4A20;
+}
+.wx-msel-btn.warn {
+  border-style: dashed;
+  border-color: #DFC6A6;
+  background: #FDF8F1;
+  color: #8A4A20;
+}
+.wx-msel-lbl {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.wx-msel-cv {
+  width: 12px;
+  height: 12px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.7;
+}
+.wx-msel-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 278px;
+  max-height: 360px;
+  overflow-y: auto;
+  background: #FFFFFF;
+  border: 1px solid var(--wx-line);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(30, 22, 14, 0.13);
+  padding: 6px;
+  z-index: 65;
+}
+.wx-msel-grp {
+  border-top: 1px solid var(--wx-line2);
+  margin-top: 5px;
+  padding-top: 5px;
+}
+.wx-msel-gh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  color: var(--wx-ink3);
+  font-weight: 500;
+}
+.wx-msel-gh em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 10px;
+  color: #8A4A20;
+  background: #F6E7D5;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.wx-msel-opt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #3A3630;
+  font-size: 12px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background .12s;
+}
+.wx-msel-opt:hover {
+  background: var(--wx-s2);
+}
+.wx-msel-opt.on {
+  background: #F7EEE4;
+  color: #8A4A20;
+  font-weight: 600;
+}
+.wx-msel-auto-dot {
+  color: #B4652F;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.wx-msel-opt-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.wx-msel-opt-main b {
+  font-size: 12px;
+  font-weight: 600;
+}
+.wx-msel-opt-main small {
+  font-size: 10.5px;
+  color: var(--wx-ink3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wx-msel-mname {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+}
+.wx-msel-star {
+  color: #C46B24;
+  margin-right: 3px;
+}
+.wx-msel-chk {
+  margin-left: auto;
+  color: #8A4A20;
+  font-size: 12px;
+}
+.wx-msel-foot {
+  border-top: 1px solid var(--wx-line2);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.wx-msel-foot button {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: none;
+  background: #FAF6F0;
+  color: #8A4A20;
+  font-size: 11.5px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+.wx-msel-foot button:hover {
+  background: #F4E7D7;
+}
+
+.wx-model-guide {
+  max-width: 980px;
+  width: 100%;
+  margin: 0 auto 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #EBDAC5;
+  background: #FDF8F1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.wx-model-guide-txt {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #5C4631;
+}
+.wx-model-guide-txt b {
+  color: #8A4A20;
+  font-weight: 600;
+}
+.wx-model-guide-btn {
+  flex-shrink: 0;
+  border: none;
+  border-radius: 7px;
+  background: var(--wx-acc);
+  color: #FFFFFF;
+  font-size: 11.5px;
+  font-weight: 500;
+  font-family: inherit;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background .14s;
+}
+.wx-model-guide-btn:hover {
+  background: #9E5221;
+}
+.wx-model-guide-x {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: #9C958B;
+  font-size: 16px;
+  cursor: pointer;
+  padding: 0 4px;
+  line-height: 1;
+}
+.wx-model-guide-x:hover {
+  color: #5C4631;
 }
 </style>

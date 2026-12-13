@@ -243,5 +243,26 @@ CREATE TABLE IF NOT EXISTS answer_manual_evaluation (
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- ------------------------------------------------------------
+-- 10. 多模型供应商配置表（API Key 经 AES-256-GCM 加密落库，不明文存储）
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS llm_provider (
+    id                BIGINT        NOT NULL AUTO_INCREMENT,
+    name              VARCHAR(100)  NOT NULL,
+    provider_type     VARCHAR(50)   NOT NULL,
+    base_url          VARCHAR(500)  NOT NULL,
+    completions_path  VARCHAR(200)  NOT NULL DEFAULT '/v1/chat/completions',
+    api_key_encrypted TEXT,
+    api_key_mask      VARCHAR(100),
+    models_json       TEXT,
+    default_model     VARCHAR(150),
+    is_default        TINYINT       NOT NULL DEFAULT 0,
+    enabled           TINYINT       NOT NULL DEFAULT 1,
+    create_time       DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time       DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id)
+);
+
+
 
 

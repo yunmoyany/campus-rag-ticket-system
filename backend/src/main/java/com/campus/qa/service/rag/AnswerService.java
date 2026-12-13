@@ -27,6 +27,8 @@ public class AnswerService {
      */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.campus.qa.service.CoreDataGuard coreGuard;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.campus.qa.service.LlmProviderService providerService;
     @Value("${app.demo:false}") private boolean demo;
     @Data @Builder
     public static class AnswerResult {
@@ -37,6 +39,8 @@ public class AnswerService {
         private boolean demo;
         private String fallbackReason;
         private boolean modelInvoked;
+        private String usedModel;
+        private String usedProviderName;
         private double topScore;
         private int latencyMs;
         private List<Retriever.ScoredChunk> references;
@@ -48,9 +52,11 @@ public class AnswerService {
         void onDone(AnswerResult result);
     }
     /** 游客问答：不落库、不产生会话，其余检索、生成与引用校验与登录问答完全一致。 */
-    public AnswerResult askAnonymous(String question, StreamCallback callback) { return ask(null, question, callback); }
+    public AnswerResult askAnonymous(String question, StreamCallback callback) { return ask(null, question, null, null, callback); }
+    public AnswerResult askAnonymous(String question, Long providerId, String model, StreamCallback callback) { return ask(null, question, providerId, model, callback); }
     /** userId 为 null 时按游客处理：回答不写入 chat_session / chat_message。 */
-    public AnswerResult ask(Long userId, String question, StreamCallback callback) {
+    public AnswerResult ask(Long userId, String question, StreamCallback callback) { return ask(userId, question, null, null, callback); }
+    public AnswerResult ask(Long userId, String question, Long providerId, String model, StreamCallback callback) {
         if (question == null || question.isBlank() || question.length() > 2000) throw new IllegalArgumentException("问题需为1至2000字");
         question = question.trim();
         long start = System.currentTimeMillis();
@@ -85,7 +91,11 @@ public class AnswerService {
         String answer;
         String fallbackReason = null;
         boolean modelInvoked = false;
+        String usedModel = null;
+        String usedProviderName = null;
         int tokenUsage = 0;
+        boolean hasDynamicProvider = providerId != null || (providerService != null && providerService.hasActiveProvider());
+        boolean effectiveDemo = demo && !hasDynamicProvider;
         if (fallback) {
             if (coreHit.isPresent()) {
                 fallbackReason = "CORE_DATA";
@@ -95,15 +105,26 @@ public class AnswerService {
                 fallbackReason = "NO_MATCH";
                 answer = "当前知识库没有检索到能支持回答的资料，无法确认这个问题。你可以补充问题描述，或提交工单请管理员核实。";
             }
-        } else if (demo) {
+        } else if (effectiveDemo) {
             answer = "【离线演示 · 资料原文摘录】\n" + refs.get(0).getContent() +
                 "\n[来源: 1]\n\n当前未调用大模型；演示资料不代表学校正式规定。";
             if (callback != null) callback.onToken(answer);
         } else {
             try {
+                if (providerService != null) {
+                    var targetOpt = providerService.resolveTarget(providerId, model);
+                    if (targetOpt.isPresent()) {
+                        usedModel = targetOpt.get().model();
+                        usedProviderName = targetOpt.get().providerName();
+                    }
+                }
                 modelInvoked = true;
-                var completion = llm.chatStream(prompts.buildSystemPrompt(), prompts.buildUserPrompt(question, refs),
-                    callback == null ? null : callback::onToken);
+                boolean explicitSelection = providerId != null || (model != null && !model.isBlank());
+                var completion = explicitSelection
+                    ? llm.chatStream(prompts.buildSystemPrompt(), prompts.buildUserPrompt(question, refs),
+                        callback == null ? null : callback::onToken, providerId, model)
+                    : llm.chatStream(prompts.buildSystemPrompt(), prompts.buildUserPrompt(question, refs),
+                        callback == null ? null : callback::onToken);
                 answer = completion.content();
                 tokenUsage = completion.tokenUsage();
                 if (answer == null || answer.isBlank()) throw new IllegalStateException("模型返回空内容");
@@ -131,7 +152,7 @@ public class AnswerService {
             answer = selected.answer();
             refs = selected.references();
         }
-        if (!fallback && !demo && refs.stream().anyMatch(r -> r.getDocName() != null && r.getDocName().startsWith("【毕设演示】")))
+        if (!fallback && !effectiveDemo && refs.stream().anyMatch(r -> r.getDocName() != null && r.getDocName().startsWith("【毕设演示】")))
             answer = "【毕设演示·含虚构资料，不代表真实学校】\n" + answer;
         int latency = (int) (System.currentTimeMillis() - start);
         Long messageId = null, sessionId = null;
@@ -142,7 +163,8 @@ public class AnswerService {
         }
         AnswerResult result = AnswerResult.builder().messageId(messageId).sessionId(sessionId)
             .answer(answer).fallback(fallback).fallbackReason(fallbackReason).modelInvoked(modelInvoked)
-            .demo(demo).topScore(score).latencyMs(latency).references(refs).recommendations(recommendations).build();
+            .usedModel(usedModel).usedProviderName(usedProviderName)
+            .demo(effectiveDemo).topScore(score).latencyMs(latency).references(refs).recommendations(recommendations).build();
         if (callback != null) callback.onDone(result);
         return result;
     }
